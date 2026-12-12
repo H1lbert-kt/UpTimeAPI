@@ -1,0 +1,126 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+type HealthResponse struct {
+	Status  string `json:"status"`
+	Service string `json:"service"`
+	Version string `json:"version"`
+}
+
+type Monitor struct {
+	ID        int       `json:"id"`
+	Name      string    `json:"name"`
+	URL       string    `json:"url"`
+	Interval  int       `json:"interval"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type CreateMonitorRequest struct {
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Interval int    `json:"interval"`
+}
+
+var mu sync.Mutex
+var monitors = []Monitor{}
+var nextID = 1
+
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	response := HealthResponse{
+		Status:  "ok",
+		Service: "uptime-api",
+		Version: "0.1.0",
+	}
+	json.NewEncoder(w).Encode(response)
+}
+
+func createMonitorHandle(w http.ResponseWriter, r *http.Request) {
+	var request CreateMonitorRequest
+
+	err := json.NewDecoder(r.Body).Decode(&request)
+	if err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+	request.Name = strings.TrimSpace(request.Name)
+	if request.Name == "" {
+		http.Error(w, "Name is required", http.StatusBadRequest)
+		return
+	}
+
+	if request.Interval < 10 || request.Interval > 3600 {
+		http.Error(w, "Out of interval", http.StatusBadRequest)
+		return
+	}
+
+	parsedURL, err := url.Parse(request.URL)
+	if err != nil || parsedURL.Host == "" {
+		http.Error(w, "Invalid URL", http.StatusBadRequest)
+		return
+	}
+
+	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
+		http.Error(w, "Only HTTP and HTTPS are allowed", http.StatusBadRequest)
+		return
+	}
+
+	mu.Lock()
+
+	monitor := Monitor{
+		ID:        nextID,
+		Name:      request.Name,
+		URL:       request.URL,
+		Interval:  request.Interval,
+		Status:    "pending",
+		CreatedAt: time.Now().UTC(),
+	}
+
+	monitors = append(monitors, monitor)
+	nextID++
+	mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(monitor)
+}
+
+func listMonitorsHandler(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+
+	copia := append([]Monitor{}, monitors...)
+
+	mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(copia)
+}
+
+func main() {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /health", healthHandler)
+	mux.HandleFunc("POST /monitors", createMonitorHandle)
+	mux.HandleFunc("GET /monitors", listMonitorsHandler)
+
+	log.Println("Server running on port 8080")
+
+	err := http.ListenAndServe(":8080", mux)
+
+	if err != nil {
+		log.Fatal(err)
+	}
+}
