@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,12 +110,46 @@ func listMonitorsHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(copia)
 }
 
+func getMonitorHandler(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+
+	id, err := strconv.Atoi(idStr)
+	if err != nil || id <= 0 {
+		http.Error(w, "enter a valid id", http.StatusBadRequest)
+		return
+	}
+
+	var foundMonitor Monitor
+	found := false
+
+	mu.Lock()
+	for _, monitor := range monitors {
+		if monitor.ID == id {
+			foundMonitor = monitor
+			found = true
+			break
+		}
+	}
+
+	mu.Unlock()
+
+	if !found {
+		http.Error(w, "Monitor", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(foundMonitor)
+}
+
 func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("POST /monitors", createMonitorHandle)
 	mux.HandleFunc("GET /monitors", listMonitorsHandler)
+	mux.HandleFunc("GET /monitors/{id}", getMonitorHandler)
 
 	log.Println("Server running on port 8080")
 
