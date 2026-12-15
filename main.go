@@ -143,6 +143,37 @@ func getMonitorHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(foundMonitor)
 }
 
+func deleteMonitorHandler(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+
+	id, err := strconv.Atoi(idStr)
+	if err != nil || id <= 0 {
+		http.Error(w, "enter a valid id", http.StatusBadRequest)
+		return
+	}
+
+	found := false
+
+	mu.Lock()
+
+	for i, monitor := range monitors {
+		if monitor.ID == id {
+			monitors = append(monitors[:i], monitors[i+1:]...)
+			found = true
+			break
+		}
+	}
+
+	mu.Unlock()
+
+	if !found {
+		http.Error(w, "monitor not found", http.StatusNotFound)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func main() {
 	mux := http.NewServeMux()
 
@@ -150,6 +181,7 @@ func main() {
 	mux.HandleFunc("POST /monitors", createMonitorHandle)
 	mux.HandleFunc("GET /monitors", listMonitorsHandler)
 	mux.HandleFunc("GET /monitors/{id}", getMonitorHandler)
+	mux.HandleFunc("DELETE /monitors/{id}", deleteMonitorHandler)
 
 	log.Println("Server running on port 8080")
 
