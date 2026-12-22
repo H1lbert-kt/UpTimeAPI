@@ -32,7 +32,7 @@ type CreateMonitorRequest struct {
 	Interval int    `json:"interval"`
 }
 
-var mu sync.Mutex
+var mu sync.RWMutex
 var monitors = []Monitor{}
 var nextID = 1
 
@@ -48,7 +48,7 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
-func createMonitorHandle(w http.ResponseWriter, r *http.Request) {
+func createMonitorHandler(w http.ResponseWriter, r *http.Request) {
 	var request CreateMonitorRequest
 
 	err := json.NewDecoder(r.Body).Decode(&request)
@@ -99,11 +99,11 @@ func createMonitorHandle(w http.ResponseWriter, r *http.Request) {
 }
 
 func listMonitorsHandler(w http.ResponseWriter, r *http.Request) {
-	mu.Lock()
+	mu.RLock()
 
 	copia := append([]Monitor{}, monitors...)
 
-	mu.Unlock()
+	mu.RUnlock()
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -122,7 +122,7 @@ func getMonitorHandler(w http.ResponseWriter, r *http.Request) {
 	var foundMonitor Monitor
 	found := false
 
-	mu.Lock()
+	mu.RLock()
 	for _, monitor := range monitors {
 		if monitor.ID == id {
 			foundMonitor = monitor
@@ -131,10 +131,10 @@ func getMonitorHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	mu.Unlock()
+	mu.RUnlock()
 
 	if !found {
-		http.Error(w, "Monitor", http.StatusNotFound)
+		http.Error(w, "Monitor not found", http.StatusNotFound)
 		return
 	}
 
@@ -178,7 +178,7 @@ func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", healthHandler)
-	mux.HandleFunc("POST /monitors", createMonitorHandle)
+	mux.HandleFunc("POST /monitors", createMonitorHandler)
 	mux.HandleFunc("GET /monitors", listMonitorsHandler)
 	mux.HandleFunc("GET /monitors/{id}", getMonitorHandler)
 	mux.HandleFunc("DELETE /monitors/{id}", deleteMonitorHandler)
