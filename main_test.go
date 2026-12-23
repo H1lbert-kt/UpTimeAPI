@@ -482,6 +482,119 @@ func TestGetMonitorValidation(t *testing.T) {
 	}
 }
 
+func TestDeleteMonitorHandler(t *testing.T) {
+	tests := []struct {
+		name          string
+		id            string
+		expectedCode  int
+		expectedCount int
+	}{
+		{
+			name:          "Successful deletion",
+			id:            "1",
+			expectedCode:  http.StatusNoContent,
+			expectedCount: 1,
+		},
+		{
+			name:          "Non-existent ID",
+			id:            "99",
+			expectedCode:  http.StatusNotFound,
+			expectedCount: 2,
+		},
+		{
+			name:          "Non-numeric ID",
+			id:            "abc",
+			expectedCode:  http.StatusBadRequest,
+			expectedCount: 2,
+		},
+		{
+			name:          "Zero ID",
+			id:            "0",
+			expectedCode:  http.StatusBadRequest,
+			expectedCount: 2,
+		},
+		{
+			name:          "Negative ID",
+			id:            "-1",
+			expectedCode:  http.StatusBadRequest,
+			expectedCount: 2,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(*testing.T) {
+			resetState()
+			mu.Lock()
+
+			monitors = []Monitor{
+				{
+					ID:       1,
+					Name:     "GitHub",
+					URL:      "https://github.com",
+					Interval: 60,
+					Status:   "pending",
+				},
+				{
+					ID:       2,
+					Name:     "Google",
+					URL:      "https://google.com",
+					Interval: 30,
+					Status:   "pending",
+				},
+			}
+
+			nextID = 3
+
+			mu.Unlock()
+			req := httptest.NewRequest(http.MethodDelete, "/monitors/"+tt.id, nil)
+			req.SetPathValue("id", tt.id)
+
+			rec := httptest.NewRecorder()
+
+			deleteMonitorHandler(rec, req)
+
+			if rec.Code != tt.expectedCode {
+				t.Errorf("Expected %d, got %d", tt.expectedCode, rec.Code)
+			}
+
+			if tt.expectedCode == http.StatusNoContent {
+				if rec.Body.Len() != 0 {
+					t.Error("expected an empty response body")
+				}
+			}
+
+			mu.RLock()
+
+			remaining := append([]Monitor{}, monitors...)
+			currentNextID := nextID
+
+			mu.RUnlock()
+
+			if len(remaining) != tt.expectedCount {
+				t.Fatalf("Expected %d, got %d", tt.expectedCount, len(remaining))
+			}
+
+			if currentNextID != 3 {
+				t.Errorf("Expected %d, got %d", 3, currentNextID)
+			}
+
+			if tt.expectedCode == http.StatusNoContent {
+				if remaining[0].ID != 2 {
+					t.Errorf("Expected ID %d, got %d", 2, remaining[0].ID)
+				}
+			} else {
+				if remaining[0].ID != 1 {
+					t.Errorf("Expected ID %d, got %d", 1, remaining[0].ID)
+				}
+
+				if remaining[1].ID != 2 {
+					t.Errorf("Expected ID %d, got %d", 2, remaining[1].ID)
+				}
+			}
+
+		})
+	}
+}
 func resetState() {
 	mu.Lock()
 
