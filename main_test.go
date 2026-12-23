@@ -255,6 +255,233 @@ func TestCreateMonitorValidation(t *testing.T) {
 	}
 }
 
+func TestListMonitorsEmpty(t *testing.T) {
+	resetState()
+
+	req := httptest.NewRequest(http.MethodGet, "/monitors", nil)
+	rec := httptest.NewRecorder()
+
+	listMonitorsHandler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	header := rec.Header().Get("Content-Type")
+
+	if header != "application/json" {
+		t.Errorf("expected %s, got %s", "application/json", header)
+	}
+
+	var response []Monitor
+	err := json.NewDecoder(rec.Body).Decode(&response)
+
+	if err != nil {
+		t.Fatalf("Fail to decode response: %v", err)
+	}
+
+	if response == nil {
+		t.Error("expected an empty slice, got nil")
+	}
+
+	if len(response) != 0 {
+		t.Errorf("Expected %d, got %d", 0, len(response))
+	}
+}
+
+func TestListMonitorsWithData(t *testing.T) {
+	resetState()
+
+	mu.Lock()
+
+	monitors = []Monitor{
+		{
+			ID:       1,
+			Name:     "GitHub",
+			URL:      "https://github.com",
+			Interval: 60,
+			Status:   "pending",
+		},
+		{
+			ID:       2,
+			Name:     "Google",
+			URL:      "https://google.com",
+			Interval: 30,
+			Status:   "pending",
+		},
+	}
+
+	nextID = 3
+
+	mu.Unlock()
+
+	req := httptest.NewRequest(http.MethodGet, "/monitors", nil)
+	rec := httptest.NewRecorder()
+
+	listMonitorsHandler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	header := rec.Header().Get("Content-Type")
+
+	if header != "application/json" {
+		t.Errorf("expected %s, got %s", "application/json", header)
+	}
+
+	var response []Monitor
+
+	err := json.NewDecoder(rec.Body).Decode(&response)
+	if err != nil {
+		t.Fatalf("Fail to decode response: %v", err)
+	}
+
+	if len(response) != 2 {
+		t.Fatalf("Expected %d, got %d", 2, len(response))
+	}
+
+	if response[0].ID != 1 {
+		t.Errorf("expected %d, got %d", 1, response[0].ID)
+	}
+
+	if response[0].Name != "GitHub" {
+		t.Errorf("expected %s, got %s", "GitHub", response[0].Name)
+	}
+
+	if response[1].ID != 2 {
+		t.Errorf("Expected %d, got %d", 2, response[1].ID)
+	}
+
+	if response[1].Name != "Google" {
+		t.Errorf("Expected %s, got %s", "Google", response[1].Name)
+	}
+}
+
+func TestGetMonitorByID(t *testing.T) {
+	resetState()
+
+	mu.Lock()
+
+	monitors = []Monitor{
+		{
+			ID:       1,
+			Name:     "GitHub",
+			URL:      "https://github.com",
+			Interval: 60,
+			Status:   "pending",
+		},
+		{
+			ID:       2,
+			Name:     "Google",
+			URL:      "https://google.com",
+			Interval: 30,
+			Status:   "pending",
+		},
+	}
+
+	nextID = 3
+
+	mu.Unlock()
+
+	req := httptest.NewRequest(http.MethodGet, "/monitors/2", nil)
+	req.SetPathValue("id", "2")
+
+	rec := httptest.NewRecorder()
+
+	getMonitorHandler(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected %d, got %d", http.StatusOK, rec.Code)
+	}
+
+	header := rec.Header().Get("Content-Type")
+
+	if header != "application/json" {
+		t.Errorf("expected %s, got %s", "application/json", header)
+	}
+
+	var response Monitor
+
+	err := json.NewDecoder(rec.Body).Decode(&response)
+	if err != nil {
+		t.Fatalf("Fail to decode response: %v", err)
+	}
+
+	if response.ID != 2 {
+		t.Errorf("Expected %d, got %d", 2, response.ID)
+	}
+
+	if response.Name != "Google" {
+		t.Errorf("Expected %s, got %s", "Google", response.Name)
+	}
+
+	if response.URL != "https://google.com" {
+		t.Errorf("Expected %s, got %s", "https://google.com", response.URL)
+	}
+
+	if response.Interval != 30 {
+		t.Errorf("Expected %d, got %d", 30, response.Interval)
+	}
+
+	if response.Status != "pending" {
+		t.Errorf("Expected %s, got %s", "pending", response.Status)
+	}
+
+}
+
+func TestGetMonitorValidation(t *testing.T) {
+	tests := []struct {
+		name         string
+		id           string
+		expectedCode int
+	}{
+		{
+			name:         "Monitor not found",
+			id:           "99",
+			expectedCode: http.StatusNotFound,
+		},
+		{
+			name:         "Non-numeric ID",
+			id:           "abc",
+			expectedCode: http.StatusBadRequest,
+		},
+		{
+			name:         "Zero ID",
+			id:           "0",
+			expectedCode: http.StatusBadRequest,
+		},
+		{
+			name:         "Negative ID",
+			id:           "-1",
+			expectedCode: http.StatusBadRequest,
+		},
+		{
+			name:         "Decimal ID",
+			id:           "1.5",
+			expectedCode: http.StatusBadRequest,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetState()
+
+			req := httptest.NewRequest(http.MethodGet, "/monitors/"+tt.id, nil)
+			req.SetPathValue("id", tt.id)
+
+			rec := httptest.NewRecorder()
+
+			getMonitorHandler(rec, req)
+
+			if rec.Code != tt.expectedCode {
+				t.Errorf("Expected %d, got %d", tt.expectedCode, rec.Code)
+			}
+
+		})
+	}
+}
+
 func resetState() {
 	mu.Lock()
 
