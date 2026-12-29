@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+type CheckResult struct {
+	URL        string        `json:"url"`
+	StatusCode int           `json:"status_code"`
+	Latency    time.Duration `json:"latency"`
+	Error      error         `json:"error"`
+	CheckedAt  time.Time     `json:"checked_at"`
+}
+
 func checkURL(ctx context.Context, url string) (int, time.Duration, error) {
 	client := &http.Client{
 		Timeout: 5 * time.Second,
@@ -37,7 +45,7 @@ func checkURL(ctx context.Context, url string) (int, time.Duration, error) {
 	return resp.StatusCode, elapsed, nil
 }
 
-func monitorURL(ctx context.Context, url string, interval int) {
+func monitorURL(ctx context.Context, url string, interval int, results chan<- CheckResult) {
 
 	ticker := time.NewTicker(time.Duration(interval) * time.Second)
 	defer ticker.Stop()
@@ -45,25 +53,44 @@ func monitorURL(ctx context.Context, url string, interval int) {
 	for {
 		select {
 		case <-ticker.C:
-			fmt.Println("Checking website...")
-
 			statusCode, elapsed, err := checkURL(ctx, url)
 
-			if err != nil {
-				if ctx.Err() != nil {
-					fmt.Println("canceled context")
-					return
-				}
-				fmt.Printf("URL: %s | Error: %v | Latency: %v\n", url, err, elapsed)
-				continue
+			if ctx.Err() != nil {
+				fmt.Printf("Monitor closed: %s\n", url)
+				return
 			}
 
-			fmt.Printf("URL: %s | Status: %d | Latency: %v\n", url, statusCode, elapsed)
+			result := CheckResult{
+				URL:        url,
+				StatusCode: statusCode,
+				Latency:    elapsed,
+				Error:      err,
+				CheckedAt:  time.Now().UTC(),
+			}
+
+			select {
+			case results <- result:
+			case <-ctx.Done():
+				return
+			}
 
 		case <-ctx.Done():
 			fmt.Printf("Monitor closed: %s\n", url)
 			return
 		}
 
+	}
+
+}
+
+func processResults(results <-chan CheckResult) {
+	for result := range results {
+		if result.Error != nil {
+			fmt.Printf("URL: %s | Error: %v | Latency: %v\n",
+				result.URL, result.Error, result.Latency)
+			continue
+		}
+		fmt.Printf("URL: %s | Status: %d | Latency: %v\n",
+			result.URL, result.StatusCode, result.Latency)
 	}
 }
