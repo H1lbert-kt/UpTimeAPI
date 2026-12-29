@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -522,7 +523,7 @@ func TestDeleteMonitorHandler(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(*testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			resetState()
 			mu.Lock()
 
@@ -595,6 +596,156 @@ func TestDeleteMonitorHandler(t *testing.T) {
 		})
 	}
 }
+
+func TestConcurrentMonitorCreation(t *testing.T) {
+	resetState()
+
+	var wg sync.WaitGroup
+
+	const totalRequests = 100
+
+	for i := 0; i < totalRequests; i++ {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			body := strings.NewReader(`{
+			"name": "GitHub",
+			"url": "https://github.com",
+			"interval": 60
+		}`)
+
+			req := httptest.NewRequest(http.MethodPost, "/monitors", body)
+			rec := httptest.NewRecorder()
+
+			req.Header.Set("Content-Type", "application/json")
+
+			createMonitorHandler(rec, req)
+
+			if rec.Code != http.StatusCreated {
+				t.Errorf("Expected %d, got %d", http.StatusCreated, rec.Code)
+			}
+
+		}()
+	}
+
+	wg.Wait()
+
+	mu.RLock()
+
+	storedMonitors := append([]Monitor{}, monitors...)
+	currentNextID := nextID
+
+	mu.RUnlock()
+
+	if len(storedMonitors) != totalRequests {
+		t.Errorf("Expected %d, got %d", totalRequests, len(storedMonitors))
+	}
+
+	if currentNextID != totalRequests+1 {
+		t.Errorf("Expected %d, got %d", totalRequests+1, currentNextID)
+	}
+
+	seenIDs := make(map[int]bool)
+
+	for _, monitor := range storedMonitors {
+		if seenIDs[monitor.ID] {
+			t.Errorf("Duplicate ID: %d", monitor.ID)
+		}
+
+		seenIDs[monitor.ID] = true
+
+		if monitor.ID < 1 || monitor.ID > totalRequests {
+			t.Errorf("Invalid ID: %d", monitor.ID)
+		}
+	}
+
+}
+
+func TestConcurrentReadWrite(t *testing.T) {
+	resetState()
+
+	var wg sync.WaitGroup
+
+	const totalRequests = 100
+
+	for i := 0; i < totalRequests; i++ {
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+
+			body := strings.NewReader(`{
+			"name": "GitHub",
+			"url": "https://github.com",
+			"interval": 60
+		}`)
+
+			req := httptest.NewRequest(http.MethodPost, "/monitors", body)
+			rec := httptest.NewRecorder()
+
+			req.Header.Set("Content-Type", "application/json")
+
+			createMonitorHandler(rec, req)
+
+			if rec.Code != http.StatusCreated {
+				t.Errorf("Expected %d, got %d", http.StatusCreated, rec.Code)
+			}
+
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			req := httptest.NewRequest(http.MethodGet, "/monitors", nil)
+			rec := httptest.NewRecorder()
+
+			listMonitorsHandler(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Errorf("expected %d, got %d", http.StatusOK, rec.Code)
+			}
+
+			header := rec.Header().Get("Content-Type")
+
+			if header != "application/json" {
+				t.Errorf("expected %s, got %s", "application/json", header)
+			}
+
+			var response []Monitor
+			err := json.NewDecoder(rec.Body).Decode(&response)
+
+			if err != nil {
+				t.Errorf("Fail to decode response: %v", err)
+				return
+			}
+
+			if response == nil {
+				t.Error("expected an empty slice, got nil")
+			}
+
+		}()
+	}
+
+	wg.Wait()
+
+	mu.RLock()
+
+	storedMonitors := append([]Monitor{}, monitors...)
+	currentNextID := nextID
+
+	mu.RUnlock()
+
+	if len(storedMonitors) != totalRequests {
+		t.Errorf("Expected %d, got %d", totalRequests, len(storedMonitors))
+	}
+
+	if currentNextID != totalRequests+1 {
+		t.Errorf("Expected %d, got %d", totalRequests+1, currentNextID)
+	}
+}
+
 func resetState() {
 	mu.Lock()
 

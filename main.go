@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -184,6 +185,18 @@ func main() {
 	mux.HandleFunc("DELETE /monitors/{id}", deleteMonitorHandler)
 
 	log.Println("Server running on port 8080")
+
+	ctxGitHub, cancelGitHub := context.WithCancel(context.Background())
+	ctxGoogle, cancelGoogle := context.WithCancel(context.Background())
+	ctxGo, cancelGo := context.WithCancel(context.Background())
+
+	go monitorURL(ctxGitHub, "https://github.com", 10)
+	go monitorURL(ctxGoogle, "https://google.com", 15)
+	go monitorURL(ctxGo, "https://go.dev", 20)
+
+	time.AfterFunc(30*time.Second, cancelGitHub)
+	time.AfterFunc(45*time.Second, cancelGoogle)
+	time.AfterFunc(60*time.Second, cancelGo)
 
 	err := http.ListenAndServe(":8080", mux)
 
