@@ -9,6 +9,7 @@ import (
 
 type CheckResult struct {
 	URL        string        `json:"url"`
+	MonitorID  int           `json:"monitor_id"`
 	StatusCode int           `json:"status_code"`
 	Latency    time.Duration `json:"latency"`
 	Error      error         `json:"error"`
@@ -45,7 +46,7 @@ func checkURL(ctx context.Context, url string) (int, time.Duration, error) {
 	return resp.StatusCode, elapsed, nil
 }
 
-func monitorURL(ctx context.Context, url string, interval int, results chan<- CheckResult) {
+func monitorURL(ctx context.Context, id int, url string, interval int, results chan<- CheckResult) {
 
 	ticker := time.NewTicker(time.Duration(interval) * time.Second)
 	defer ticker.Stop()
@@ -62,6 +63,7 @@ func monitorURL(ctx context.Context, url string, interval int, results chan<- Ch
 
 			result := CheckResult{
 				URL:        url,
+				MonitorID:  id,
 				StatusCode: statusCode,
 				Latency:    elapsed,
 				Error:      err,
@@ -86,11 +88,11 @@ func monitorURL(ctx context.Context, url string, interval int, results chan<- Ch
 func processResults(results <-chan CheckResult) {
 	for result := range results {
 		if result.Error != nil {
-			fmt.Printf("URL: %s | Error: %v | Latency: %v\n",
+			fmt.Printf("ID: %d | URL: %s | Error: %v | Latency: %v\n", result.MonitorID,
 				result.URL, result.Error, result.Latency)
 			continue
 		}
-		fmt.Printf("URL: %s | Status: %d | Latency: %v\n",
+		fmt.Printf("ID: %d | URL: %s | Status: %d | Latency: %v\n", result.MonitorID,
 			result.URL, result.StatusCode, result.Latency)
 	}
 }

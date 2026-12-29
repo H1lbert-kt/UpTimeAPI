@@ -194,9 +194,9 @@ func main() {
 	ctxGoogle, cancelGoogle := context.WithCancel(context.Background())
 	ctxGo, cancelGo := context.WithCancel(context.Background())
 
-	go monitorURL(ctxGitHub, "https://github.com", 10, results)
-	go monitorURL(ctxGoogle, "https://google.com", 15, results)
-	go monitorURL(ctxGo, "https://go.dev", 20, results)
+	go monitorURL(ctxGitHub, 1, "https://github.com", 10, results)
+	go monitorURL(ctxGoogle, 2, "https://google.com", 15, results)
+	go monitorURL(ctxGo, 3, "https://go.dev", 20, results)
 
 	time.AfterFunc(30*time.Second, cancelGitHub)
 	time.AfterFunc(45*time.Second, cancelGoogle)
