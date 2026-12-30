@@ -19,12 +19,15 @@ type HealthResponse struct {
 }
 
 type Monitor struct {
-	ID        int       `json:"id"`
-	Name      string    `json:"name"`
-	URL       string    `json:"url"`
-	Interval  int       `json:"interval"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
+	ID             int           `json:"id"`
+	Name           string        `json:"name"`
+	URL            string        `json:"url"`
+	Interval       int           `json:"interval"`
+	Status         string        `json:"status"`
+	CreatedAt      time.Time     `json:"created_at"`
+	LastCheckedAt  time.Time     `json:"last_checked_at"`
+	LastLatency    time.Duration `json:"last_latency"`
+	LastStatusCode int           `json:"last_status_code"`
 }
 
 type CreateMonitorRequest struct {

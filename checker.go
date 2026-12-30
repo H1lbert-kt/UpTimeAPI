@@ -87,6 +87,7 @@ func monitorURL(ctx context.Context, id int, url string, interval int, results c
 
 func processResults(results <-chan CheckResult) {
 	for result := range results {
+		updateMonitorStatus(result)
 		if result.Error != nil {
 			fmt.Printf("ID: %d | URL: %s | Error: %v | Latency: %v\n", result.MonitorID,
 				result.URL, result.Error, result.Latency)
@@ -94,5 +95,30 @@ func processResults(results <-chan CheckResult) {
 		}
 		fmt.Printf("ID: %d | URL: %s | Status: %d | Latency: %v\n", result.MonitorID,
 			result.URL, result.StatusCode, result.Latency)
+	}
+}
+
+func updateMonitorStatus(result CheckResult) {
+	status := "down"
+
+	if result.Error == nil &&
+		result.StatusCode >= 200 &&
+		result.StatusCode <= 299 {
+
+		status = "up"
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	for i, monitor := range monitors {
+		if monitor.ID == result.MonitorID {
+			monitors[i].Status = status
+			monitors[i].LastCheckedAt = result.CheckedAt
+			monitors[i].LastStatusCode = result.StatusCode
+			monitors[i].LastLatency = result.Latency
+
+			break
+		}
 	}
 }
